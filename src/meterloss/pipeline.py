@@ -9,9 +9,12 @@ from .water_balance.repair_effect import aggregate_repairs
 from .loss_screen.isolation_graph import localize
 from .field_rounds.emergency_replay import stress_assign
 from .meter_ingress.service import validate_readings,meter_evidence
+from .meter_ingress.review import review_conflicts,late_evidence
 from .night_windows.service import build_baseline,summarize_rates
 from .consumption_clusters.service import segment_profiles,best_overlap
 from .loss_screen.service import assess,evidence
+from .loss_screen.contracts import LossPolicy
+from .loss_screen.scoring import screen
 from .field_rounds.service import route_work,details,crew_summary
 from .water_balance.service import finalize,receipt_index
 
@@ -26,7 +29,19 @@ def run(capacity:int|None=None)->dict:
         raise ValueError("巡检容量须在 1 至 100")
     rules=load("round_controls.json")
     loaded=load("flow_register.json")
-    spans,issues=validate_readings(loaded,rules["at"])
+    _,raw_issues=validate_readings(loaded,rules["at"])
+    profiles=load("historical_meter_profiles.json")
+    operation,classes=segment_profiles(profiles,load("district_profiles.json"),rules["at"])
+    policy=LossPolicy.parse(rules["policy"])
+
+    def grade(records):
+        spans,_=validate_readings(records,rules["at"])
+        baseline,current,_=build_baseline(spans,load("quiet_hour_rules.json"))
+        return {row.meter:row.status for row in screen(baseline,current,classes,policy)}
+
+    tickets,late,resolved=review_conflicts(loaded,rules["at"],grade)
+    spans,_=validate_readings(resolved,rules["at"])
+    issues=raw_issues
     baseline,current,excluded=build_baseline(spans,load("quiet_hour_rules.json"))
     readings=load("district_supply_totals.json")
     district_balance=reconcile_districts(current,readings,rules["recheck"])
@@ -34,8 +49,6 @@ def run(capacity:int|None=None)->dict:
     localization=localize(branching["pipes"],branching["trials"],rules["recheck"])
     prior=estimate_baseline(baseline+tuple(item for item in excluded if not item.target),rules["policy"]["pressure_anchor"],4)
     prior_notes=counter_pressure(prior,rules["policy"]["pressure_anchor"])
-    profiles=load("historical_meter_profiles.json")
-    operation,classes=segment_profiles(profiles,load("district_profiles.json"),rules["at"])
     policy,findings=assess(baseline,current,classes,rules["policy"])
     assigned=route_work(findings,rules,cap)
     contingencies=stress_assign(findings,assigned,rules["crews"],rules["walks"],load("crew_contingencies.json"))
@@ -65,8 +78,9 @@ def run(capacity:int|None=None)->dict:
         "columns":{"meter":"水表","sector":"分区","cluster":"用水簇","peak":"余流 L/min","score":"经验尾概率",
                    "nights":"连续夜","state":"漏损分级","crew":"巡检组","dispatch":"工单状态","detail":"追溯依据"},
         "rows":result,"series":graph,
-        "stages":[{"title":"抄表校验","summary":f"取得 {len(spans)} 段可用脉冲，隔离 {len(issues)} 处异常",
-                   "records":meter_evidence(spans,issues)},
+        "stages":[{"title":"抄表校验","summary":f"取得 {len(spans)} 段可用脉冲，隔离 {len(issues)} 处异常；"
+                                                 f"当班复核 {len(tickets)} 张同版冲突单，{len(late)} 条晚到记录留待下一班",
+                   "records":meter_evidence(spans,issues)+list(tickets)+late_evidence(late)},
                   {"title":"隔离夜窗","summary":f"有 {len(baseline)} 个历史基线，隔离 {len(excluded)} 条不可比夜窗",
                    "records":summarize_rates(current)+prior_notes},
                   {"title":"用水聚类","summary":f"{operation.size} 个历史画像，最优置换对齐率 {cluster_score:.0%}",

@@ -6,7 +6,7 @@ AI/ML / 传统ML · 园区夜间水表异常聚类与巡检工单排序
 
 | 模块 | 业务职责 | 计算规则 | 核心位置 | 独立测试 |
 |---|---|---|---|---|
-| M1 | 抄表校验 | 累计读数转区间脉冲，区分寄存器翻转、更换、异常倒转与换区 | `src/meterloss/meter_ingress/register.py` `src/meterloss/meter_ingress/contracts.py` `src/meterloss/meter_ingress/service.py` | `tests/test_meter_ingress.py` |
+| M1 | 抄表校验 | 累计读数转区间脉冲，区分寄存器翻转、更换、异常倒转与换区；同版冲突给出当班复核结论 | `src/meterloss/meter_ingress/register.py` `src/meterloss/meter_ingress/review.py` `src/meterloss/meter_ingress/contracts.py` `src/meterloss/meter_ingress/service.py` | `tests/test_meter_ingress.py` `tests/test_meter_review.py` |
 | M2 | 隔离夜窗 | 用 Fraction 分摊跨夜脉冲，按覆盖率、冲洗及生产标记隔离不可比夜窗 | `src/meterloss/night_windows/integration.py` `src/meterloss/night_windows/contracts.py` `src/meterloss/night_windows/service.py` | `tests/test_night_windows.py` |
 | M3 | 用水聚类 | 用冻结 MAD 尺度执行可重现 k-medoids，提供簇置换对齐与按表距离 | `src/meterloss/consumption_clusters/medoids.py` `src/meterloss/consumption_clusters/contracts.py` `src/meterloss/consumption_clusters/service.py` | `tests/test_consumption_clusters.py` |
 | M4 | 漏损筛查 | 压力修正与经验尾概率校准，按持续夜数、关阀余流及簇外距离分级 | `src/meterloss/loss_screen/scoring.py` `src/meterloss/loss_screen/contracts.py` `src/meterloss/loss_screen/service.py` | `tests/test_loss_screen.py` |
@@ -27,3 +27,7 @@ AI/ML / 传统ML · 园区夜间水表异常聚类与巡检工单排序
 | TRAP-52 | 水表簇 id 任意编号 | 按标签直接比 | 组合矩阵全局最优一对一 | `src/meterloss/consumption_clusters/medoids.py` | `tests/test_consumption_clusters.py::test_assignment_after_permutation` |
 | TRAP-53 | 请求同时带大流量表 | 重新计算批次尺度 | 冻结 medoid 和统计量 | `src/meterloss/consumption_clusters/medoids.py` | `tests/test_consumption_clusters.py::test_immutable_inference_score` |
 | TRAP-54 | 抄表策略版本更新 | 沿用旧签发摘要 | 源版本加入签名 | `src/meterloss/water_balance/audit.py` | `tests/test_water_balance.py::test_upstream_changes_dispatch_stamp` |
+| TRAP-55 | 同版冲突读法都合理但漏损分级不同 | 任选一套认定结案 | 分级一致才结案，否则补抄 | `src/meterloss/meter_ingress/review.py` | `tests/test_meter_review.py::test_conflicting_grades_defer_to_supplement_without_adopting` |
+| TRAP-56 | 换表前后读数跨边界 | 拼成连续余流 | 触及换表标记即断开 | `src/meterloss/meter_ingress/register.py` | `tests/test_meter_review.py::test_replacement_boundary_never_stitches_continuous_flow_either_side` |
+| TRAP-57 | 最高版次读不出、旧版可读 | 旧版顶替 | 只报待补抄 | `src/meterloss/meter_ingress/review.py` | `tests/test_meter_review.py::test_unreadable_top_version_goes_pending_and_old_version_cannot_substitute` |
+| TRAP-58 | 结案后同批冲突重跑 | 重复生成复核单 | 纯函数与稳定复核单号 | `src/meterloss/meter_ingress/review.py` | `tests/test_meter_review.py::test_application_reviews_sample_conflict_and_defers_late_record_once` |

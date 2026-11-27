@@ -30,7 +30,7 @@ def revise(raw,cutoff):
 def difference(first,last):
     if first.meter != last.meter or first.sector != last.sector:
         return None,"sector_changed"
-    if last.replaced or first.limit_l != last.limit_l:
+    if first.replaced or last.replaced or first.limit_l != last.limit_l:
         return None,"meter_replaced"
     duration=last.minute-first.minute
     if duration<=0 or duration>90:
